@@ -69,6 +69,21 @@ from simphony.simulation.simulation import SimulationParameters
 
 
 class OpticalCombSource(SampleModeComponent, BlockModeComponent):
+    """Optical frequency comb: one line per entry of `wavelength`, each with Lorentzian phase noise `linewidth`
+    (FWHM, Hz; 0 for noiseless lines).
+
+    By default each line is its own baseband wavelength (amplitude sqrt(power) in mode 0), so the simulation's
+    `optical_baseband_wavelengths` must list the same wavelengths.
+
+    With `baseband_wavelength` set, all lines share that one baseband envelope instead: line k at frequency f_k
+    is the offset term sqrt(power_k) exp(-i 2 pi (f_k - f_b) t) (simphony's e^{-i omega t} convention), and the
+    output has the single wavelength `baseband_wavelength`. This is what a simulation with one baseband
+    wavelength needs, for example to send a WDM comb through fitted wideband elements and separate the channels
+    with filters. Every line must lie within +-1/(2 dt) of the baseband frequency.
+
+    `power` is the power per line in W: a scalar or one value per line (default 1).
+    """
+
     ports = [
         Port(
             name="o0",
@@ -83,9 +98,31 @@ class OpticalCombSource(SampleModeComponent, BlockModeComponent):
         *,
         wavelength=jnp.array([1.53e-6, 1.54e-6, 1.55e-6, 1.56e-6, 1.57e-6]),
         linewidth=0.0,
+        baseband_wavelength=None,
+        power=1.0,
     ):
         self.wavelength = jnp.asarray(wavelength)
         self.linewidth = linewidth
+        self.baseband_wavelength = None if baseband_wavelength is None else float(baseband_wavelength)
+        self.power = jnp.broadcast_to(jnp.asarray(power, dtype=float), self.wavelength.shape)
+
+    def _offsets(self):
+        """Line frequencies relative to the baseband wavelength (Hz)."""
+        c = 299792458.0
+        return c / np.asarray(self.wavelength) - c / self.baseband_wavelength
+
+    def _check_band(self, dt):
+        reach = float(np.max(np.abs(self._offsets())))
+        if reach > 0.5 / float(dt):
+            raise ValueError(
+                f"comb lines reach {reach / 1e12:.3f} THz from the baseband wavelength, outside the simulated band "
+                f"of +-{0.5 / float(dt) / 1e12:.3f} THz; reduce dt or the comb span"
+            )
+
+    def _single_baseband(self, phi, t):
+        """Sum of the lines in one envelope: phi (..., L) phase noise, t (...,) times; returns (..., 1)."""
+        lines = jnp.sqrt(self.power) * jnp.exp(1j * phi - 2j * jnp.pi * jnp.asarray(self._offsets()) * t[..., None])
+        return jnp.sum(lines, axis=-1, keepdims=True)
 
     def _generate_phase_noise(self, simulation_parameters):
         N = simulation_parameters.num_time_steps
@@ -103,9 +140,16 @@ class OpticalCombSource(SampleModeComponent, BlockModeComponent):
     ):
         num_modes = len(simulation_parameters.mode_identifiers)
         phi = self._generate_phase_noise(simulation_parameters)
+        if self.baseband_wavelength is not None:
+            dt = simulation_parameters.dt
+            self._check_band(dt)
+            t = jnp.arange(phi.shape[0]) * dt
+            field = self._single_baseband(phi, t)                         # (N, 1)
+            A_t = jnp.zeros((phi.shape[0], 1, num_modes), dtype=complex).at[:, :, 0].set(field)
+            return {"o0": BlockModeOpticalSignal(amplitude=A_t, wavelength=jnp.array([self.baseband_wavelength]))}
         # shape: (N, L, M) — one unit amplitude per wavelength, placed in mode 0
         A_t = jnp.zeros((*phi.shape, num_modes), dtype=complex)
-        A_t = A_t.at[:, :, 0].set(jnp.exp(1j * phi))
+        A_t = A_t.at[:, :, 0].set(jnp.sqrt(self.power) * jnp.exp(1j * phi))
 
         outputs = {
             "o0": BlockModeOpticalSignal(
@@ -116,13 +160,17 @@ class OpticalCombSource(SampleModeComponent, BlockModeComponent):
         return outputs
 
     def sample_mode_initial_state(self, simulation_parameters):
-        # State is just the accumulated phase per wavelength — O(L), not O(N×L).
-        # block_mode_response is left unchanged for block-mode callers.
+        # State is just the accumulated phase per wavelength — O(L), not O(N×L) — plus, for a single baseband,
+        # the step counter. block_mode_response is left unchanged for block-mode callers.
         L = self.wavelength.shape[0]
+        if self.baseband_wavelength is not None:
+            self._check_band(simulation_parameters.dt)
+            return (jnp.zeros((L,)), jnp.asarray(0))
         return jnp.zeros((L,))
 
     def sample_mode_step(self, inputs, state, simulation_state, simulation_parameters):
-        phi = state  # accumulated phase, shape (L,)
+        single = self.baseband_wavelength is not None
+        phi, k = state if single else (state, None)  # accumulated phase, shape (L,)
         L = self.wavelength.shape[0]
         M = len(simulation_parameters.mode_identifiers)
 
@@ -139,7 +187,13 @@ class OpticalCombSource(SampleModeComponent, BlockModeComponent):
             )
             new_phi = phi + dphi
 
-        amplitude = jnp.zeros((L, M), dtype=complex).at[:, 0].set(jnp.exp(1j * new_phi))
+        if single:
+            field = self._single_baseband(new_phi, k * simulation_parameters.dt)   # (1,)
+            amplitude = jnp.zeros((1, M), dtype=complex).at[:, 0].set(field)
+            return {"o0": SampleModeOpticalSignal(amplitude=amplitude,
+                                                  wavelength=jnp.array([self.baseband_wavelength]))}, (new_phi, k + 1)
+
+        amplitude = jnp.zeros((L, M), dtype=complex).at[:, 0].set(jnp.sqrt(self.power) * jnp.exp(1j * new_phi))
 
         outputs = {
             "o0": SampleModeOpticalSignal(

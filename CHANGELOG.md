@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Unreleased
 
 ### Added
+- `OpticalCombSource`: `baseband_wavelength` puts every line in one baseband envelope as a frequency offset (for
+  simulations with a single baseband wavelength, such as WDM channels through fitted wideband elements), and
+  `power` sets the power per line. Lines outside the simulated band raise an error. Defaults are unchanged.
 - `Photodetector` (new module `simphony.libraries.ideal.detectors`): square-law detection, v = transimpedance *
   responsivity * sum |E|^2, with an optional two-pole TIA response (`bandwidth`), in sample and block mode.
 - `OpticalAmplifier` (new module `simphony.libraries.ideal.amplifiers`): a linear SOA/EDFA, out = sqrt(G) in + ASE,
