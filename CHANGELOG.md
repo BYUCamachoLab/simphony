@@ -144,6 +144,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `s_parameter_netlist_to_pcell`.
 
 ### Fixed
+- Sample mode no longer fails during setup when a circuit has an unconnected or recorded (exposed) logic port. The
+  logic terminators inserted for such ports built `SampleModeLogicSignal(voltage=0)`, a field the signal does not
+  have; they now emit `SampleModeLogicSignal(value=0)`, matching the default logic output template.
 - Sample mode no longer fails with a `KeyError` when a bidirectional port is connected to a one-way port (for
   example a default, bidirectional S-parameter element feeding a photodiode). `_sample_mode_step` now feeds a zero
   signal to every input or bidirectional port where no wave arrives, as `_block_mode_response` already did in block

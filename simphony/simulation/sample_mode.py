@@ -165,7 +165,7 @@ class SampleModeLogicTerminator(LogicTerminator, SampleModeComponent):
         simulation_parameters: SampleModeSimulationParameters,
     ):
         """Compute the next state of the system."""
-        return {"out": SampleModeLogicSignal(voltage=0)}, state
+        return {"out": SampleModeLogicSignal(value=0)}, state
 
 
 class SampleModeLogicSinkTerminator(SampleModeLogicTerminator):
