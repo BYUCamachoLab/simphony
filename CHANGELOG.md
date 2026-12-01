@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Unreleased
 
 ### Added
+- `Photodetector` (new module `simphony.libraries.ideal.detectors`): square-law detection, v = transimpedance *
+  responsivity * sum |E|^2, with an optional two-pole TIA response (`bandwidth`), in sample and block mode.
 - `OpticalAmplifier` (new module `simphony.libraries.ideal.amplifiers`): a linear SOA/EDFA, out = sqrt(G) in + ASE,
   with complex white Gaussian ASE of PSD n_sp h nu (G - 1) (n_sp = NF / 2) over the whole simulated band, in sample
   and block mode. `noise=False` gives the noiseless gain; `ase_power_spectral_density` is exported.
