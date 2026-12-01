@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and block mode. `noise=False` gives the noiseless gain; `ase_power_spectral_density` is exported.
 - `PRBSSource` (`simphony.libraries.ideal.sources`): a pseudo-random bit sequence generator (maximal-length LFSR,
   orders 7, 9, 11, 15, 23, 31) for driving modulators, in sample and block mode. Ports `e0` (`v_low`/`v_high`)
-  and `bit` (0/1, electrical); each bit is held for `samples_per_bit` samples; `seed` and `delay_samples` select
+  and `bit` (0/1, logic); each bit is held for `samples_per_bit` samples; `seed` and `delay_samples` select
   the start state and the bit-edge alignment.
 - Data-passivity check before fitting: `vector_fitting_parameters["data_passivity"]` (`"warn"` by default,
   `"passive"`, `"active"`) and `vector_fitting.passivity.preprocess_data_passivity`. `"warn"` warns when the

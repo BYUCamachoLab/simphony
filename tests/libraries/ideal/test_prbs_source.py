@@ -20,7 +20,7 @@ def run(mode, n, **settings):
     params = cls_params(dt=DT, num_time_steps=n, mode_identifiers=("te",), optical_baseband_wavelengths=WL)
     result = cls_sim(Circuit(NETLIST, {"prbs": PRBSSource}), {"prbs": settings}, simulation_parameters=params).run()
     return (np.asarray(result.output_signals["v"].voltage).reshape(-1),
-            np.asarray(result.output_signals["bit"].voltage).reshape(-1).round().astype(int))
+            np.asarray(result.output_signals["bit"].value).reshape(-1).astype(int))
 
 
 @pytest.mark.parametrize("order", [7, 9])

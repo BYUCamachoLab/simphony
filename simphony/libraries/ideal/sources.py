@@ -17,9 +17,10 @@ from simphony.component.component import (
     SteadyStateComponent,
 )
 from simphony.component.port import Port
-from simphony.signal.block_mode import BlockModeElectricalSignal, BlockModeOpticalSignal
+from simphony.signal.block_mode import BlockModeElectricalSignal, BlockModeLogicSignal, BlockModeOpticalSignal
 from simphony.signal.sample_mode import (
     SampleModeElectricalSignal,
+    SampleModeLogicSignal,
     SampleModeOpticalSignal,
 )
 from simphony.signal.steady_state import SteadyStateElectricalSignal
@@ -972,8 +973,7 @@ class PRBSSource(SampleModeComponent, BlockModeComponent):
 
     Ports:
         e0 (electrical, output): `v_low` for a 0 bit, `v_high` for a 1 bit.
-        bit (electrical, output): the current bit as 0.0 or 1.0, for eye folding and error counting. (Electrical,
-            not logic: sample mode cannot record logic outputs yet.)
+        bit (logic, output): the current bit (0 or 1), for eye folding and error counting.
 
     `seed` selects the start state (any integer; the register is never all zeros), so several sources with
     different seeds give decorrelated streams of the same sequence.
@@ -981,7 +981,7 @@ class PRBSSource(SampleModeComponent, BlockModeComponent):
 
     ports = [
         Port(name="e0", type="electrical", directionality="output"),
-        Port(name="bit", type="electrical", directionality="output"),
+        Port(name="bit", type="logic", directionality="output"),
     ]
 
     def __init__(self, simulation_parameters, *, order=7, samples_per_bit=1, v_low=0.0, v_high=1.0, seed=1,
@@ -1014,7 +1014,7 @@ class PRBSSource(SampleModeComponent, BlockModeComponent):
         bit = self.bits(simulation_parameters.num_time_steps)
         voltage, bit = self._outputs(bit)
         return {"e0": BlockModeElectricalSignal(voltage=jnp.asarray(voltage, dtype=float)),
-                "bit": BlockModeElectricalSignal(voltage=jnp.asarray(bit, dtype=float))}
+                "bit": BlockModeLogicSignal(value=jnp.asarray(bit))}
 
     def sample_mode_initial_state(self, simulation_parameters):
         return (jnp.asarray(self.initial_register, dtype=jnp.uint32), jnp.asarray(0, dtype=jnp.int32))
@@ -1026,4 +1026,4 @@ class PRBSSource(SampleModeComponent, BlockModeComponent):
         bit = (register & 1).astype(jnp.int32)
         voltage, bit = self._outputs(bit)
         return ({"e0": SampleModeElectricalSignal(voltage=voltage.astype(float)),
-                 "bit": SampleModeElectricalSignal(voltage=bit.astype(float))}, (register, k + 1))
+                 "bit": SampleModeLogicSignal(value=bit)}, (register, k + 1))
