@@ -43,6 +43,7 @@ from simphony.simulation.simulation import SimulationMode, SimulationParameters
 from simphony.time_domain.vector_fitting.passivity import (
     enforce_passivity_discrete,
     passivity_assessment_discrete,
+    preprocess_data_passivity,
 )
 from simphony.time_domain.vector_fitting.order_estimation import estimate_order_bounds
 from simphony.time_domain.vector_fitting.s_domain import vector_fitting_continuous
@@ -72,6 +73,7 @@ _default_vector_fitting_parameters = {
     "passivity": None,
     "passivity_aware_order": False,
     "passivity_options": None,
+    "data_passivity": "warn",
 }
 """`fitter` is "z" (z-domain vector fitting, the default) or "s_bilinear" (continuous s-domain vector
 fitting at baseband, then the bilinear transform at the region's sample period; needs `model_order`).
@@ -79,6 +81,11 @@ fitting at baseband, then the bilinear transform at the region's sample period; 
 `passivity` is None (default: no check), "check" (warn if the discrete model has sigma_max > 1 anywhere on the
 unit circle, i.e. anywhere in the simulated band) or "enforce" (perturb its residues to make it passive; see
 `simphony.time_domain.vector_fitting.passivity`).
+
+`data_passivity` is "warn" (default), "passive" or "active": what the device is, for the check of the sampled
+data before fitting (`simphony.time_domain.vector_fitting.passivity.preprocess_data_passivity`). "warn" warns if
+the data have sigma_max > 1; "passive" scales violating data uniformly to sigma_max = 0.999; "active" (gain media)
+skips the check and cannot be combined with `passivity="enforce"`.
 
 `passivity_aware_order` (default False) applies when the model order is searched (`model_order=None`) and
 `passivity="enforce"`: True scores each candidate order by its error after enforcement, not before, so the search
@@ -149,7 +156,7 @@ class SParameterElement(SParameterComponent, SampleModeComponent, BlockModeCompo
         defaults (`model_order`, `min_model_order`, `max_model_order`,
         `num_frequency_samples`, `center_wavelength`, `spectral_range`,
         `fitter`, `passivity`, `passivity_aware_order`, `passivity_options`,
-        `min_order_tolerance`, `max_order_tolerance`). Unset order bounds are
+        `data_passivity`, `min_order_tolerance`, `max_order_tolerance`). Unset order bounds are
         estimated a priori from the data.
     delay_compensation:
         Sample mode only. Number of samples of artificial delay to remove from
@@ -596,7 +603,7 @@ def merge_vector_fitting_parameters(group_label, members: dict) -> dict:
     ranges, and the model order is searched between the smallest minimum and
     largest maximum order (a fixed `model_order=n` counts as `n..n`).
     `num_frequency_samples`, `center_wavelength`, `fitter`, `passivity`, `passivity_aware_order`,
-    `passivity_options`, `min_order_tolerance` and `max_order_tolerance` must be identical, as
+    `passivity_options`, `data_passivity`, `min_order_tolerance` and `max_order_tolerance` must be identical, as
     must `apply_phase_correction`.
     """
     parameters = [
@@ -604,7 +611,7 @@ def merge_vector_fitting_parameters(group_label, members: dict) -> dict:
         for name, element in members.items()
     ]
     for key in ("num_frequency_samples", "center_wavelength", "fitter", "passivity", "passivity_aware_order",
-                "passivity_options", "min_order_tolerance", "max_order_tolerance"):
+                "passivity_options", "data_passivity", "min_order_tolerance", "max_order_tolerance"):
         values = {name: repr(p[key]) for name, p in parameters}
         if len(set(values.values())) > 1:
             raise ValueError(
@@ -829,6 +836,11 @@ def _calculate_state_space_coefficients_from_sax_model(
 
     Omega = 2 * jnp.pi * (frequency - f_center) / sampling_frequency
     s_params = jnp.exp(-1j * delay_compensation * Omega)[:, None, None] * s_params
+    data_passivity = vector_fitting_parameters["data_passivity"]
+    if data_passivity == "active" and vector_fitting_parameters["passivity"] == "enforce":
+        raise ValueError("data_passivity='active' (a device with gain) cannot be combined with passivity='enforce'")
+    s_params, _ = preprocess_data_passivity(s_params, data_passivity, frequency=frequency)
+    s_params = jnp.asarray(s_params)
     fitter = vector_fitting_parameters["fitter"]
     if fitter == "s_bilinear":
         if vector_fitting_parameters["model_order"] is None:

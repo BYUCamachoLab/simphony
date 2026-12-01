@@ -135,3 +135,27 @@ The full suite passes: 162 tests (sipann and plugins skipped, missing optional d
 - **Changes allowed.** Only the residues and D change. Moving poles (pole perturbation) is not attempted.
 - **Cut threshold.** `_cuts` is called with threshold 1.0, so only singular values above 1 get cuts, not those
   within the margin.
+
+## 10. Data passivity: before the fit (`preprocess_data_passivity`, `passivity.py`)
+
+Model enforcement (§3–§6) cannot tell a fit's out-of-band bulge from data that are themselves active: PDK and EM
+data of passive devices often have sigma_max slightly above 1 (the SiEPIC half rings reach 1.0115). So the sampled
+data are checked first, and the user states what the device is with `vector_fitting_parameters["data_passivity"]`:
+
+| value | meaning | what happens |
+|---|---|---|
+| `"warn"` (default) | not stated yet | `UserWarning` if sigma_max > 1 + 1e-6, naming the value and wavelength; data unchanged |
+| `"passive"` | a passive device; violations are data error | if sigma_max > 0.999, the data are scaled uniformly by 0.999 / sigma_max (a flat extra loss: shape, phase and group delay unchanged) |
+| `"active"` | a device with gain | no check; combining with `passivity="enforce"` raises `ValueError` |
+
+It runs in `_calculate_state_space_coefficients_from_sax_model` after delay compensation and before the order
+search, so the search sees the corrected data.
+
+Usage guidelines:
+- Leave `"warn"` while building a circuit; the warnings list the elements that need a decision.
+- Set `"passive"` for passive PDK or EM data with small violations (fractions of a percent to a few percent).
+- A larger violation usually means wrong data (port normalisation, a missing mode). Fix the data; don't scale.
+- Set `"active"` only for gain media (amplifier S-parameters).
+- Fused groups (block mode) must agree on `data_passivity`.
+
+Tests: `tests/test_data_passivity.py`.

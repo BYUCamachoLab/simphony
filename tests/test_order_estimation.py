@@ -62,6 +62,7 @@ def test_unset_bounds_use_the_estimate_and_low_explicit_min_warns():
     assert 2 < est.min_order < est.max_order
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)
+        warnings.filterwarnings("ignore", message="The S-parameter data are not passive")  # SiEPIC data: 1.0023
         _dc()                                                  # estimated bounds: no warning
         _dc(min_model_order=est.min_order, max_model_order=est.min_order + 6)
     with pytest.warns(UserWarning, match="below the a-priori estimate"):

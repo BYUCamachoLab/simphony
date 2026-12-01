@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Unreleased
 
 ### Added
+- Data-passivity check before fitting: `vector_fitting_parameters["data_passivity"]` (`"warn"` by default,
+  `"passive"`, `"active"`) and `vector_fitting.passivity.preprocess_data_passivity`. `"warn"` warns when the
+  sampled S-parameters have a largest singular value above 1; `"passive"` scales violating data uniformly to 0.999;
+  `"active"` skips the check (and cannot be combined with `passivity="enforce"`). Guidelines in `PASSIVITY.md` §10.
 - `OpticalIsolator` (`simphony.libraries.ideal.sources`): an ideal isolator with ports `in` (input), `out`
   (bidirectional) and `isolated` (output, the blocked backward wave, for diagnostics). Lossless, with infinite
   isolation and no delay; sample and block mode.

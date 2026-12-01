@@ -148,6 +148,7 @@ def test_s_parameter_element_options():
         _dc_element("check")
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)  # enforcement succeeds without warning
+        warnings.filterwarnings("ignore", message="The S-parameter data are not passive")  # SiEPIC data: 1.0023
         _dc_element("enforce")
     with pytest.raises(ValueError, match="passivity"):
         _dc_element("always")
@@ -191,6 +192,7 @@ def test_element_passivity_options_and_aware_order():
 
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)
+        warnings.filterwarnings("ignore", message="The S-parameter data are not passive")  # SiEPIC data: 1.0023
         build(model_order=16, passivity="enforce", passivity_options={"margin": 1e-3})
         # bounds at or above the a-priori estimate (8 for this coupler), so no low-minimum warning
         build(min_model_order=8, max_model_order=16, passivity="enforce")                    # plain (default)

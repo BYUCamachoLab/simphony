@@ -315,3 +315,81 @@ def enforce_passivity_discrete(
     info["max_singular_value"] = report.max_singular_value
     info["passive"] = report.is_passive
     return c[1:], c[0], info
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Data passivity: a check (and optional correction) of the sampled S-parameters before they are fitted
+# ---------------------------------------------------------------------------------------------------------------
+
+DATA_PASSIVITY_MODES = ("warn", "passive", "active")
+"""Values of `data_passivity`: see `preprocess_data_passivity`."""
+
+DATA_PASSIVITY_TARGET = 0.999
+"""Largest singular value that `data_passivity="passive"` scales violating data down to."""
+
+DATA_PASSIVITY_TOLERANCE = 1e-6
+"""Data with sigma_max up to 1 + this are treated as passive (rounding in lossless data)."""
+
+
+class DataPassivityReport(NamedTuple):
+    """Result of `preprocess_data_passivity`.
+
+    `max_singular_value` is the largest singular value of the sampled data (before any scaling), at sample index
+    `max_index` (and `max_frequency`, if frequencies were given). `scale` is the factor applied to the data
+    (1.0 if they were left alone).
+    """
+
+    max_singular_value: float
+    max_index: int
+    max_frequency: float
+    scale: float
+
+
+def preprocess_data_passivity(H, data_passivity="warn", *, target=DATA_PASSIVITY_TARGET, frequency=None):
+    """Check the sampled S-parameters `H` (shape (N, q, m)) for passivity before they are fitted.
+
+    A passive device has sigma_max(S) <= 1 at every frequency. Simulated or measured data of passive devices
+    often exceed this slightly (mesh error, normalisation, noise). Fitted inside a feedback loop, such data can
+    make the model, and the simulation, unstable, and no model-passivity enforcement can tell a data error from a
+    real gain. So the data are checked first, and the user says what the device is:
+
+    - ``"warn"`` (default): warn if sigma_max > 1 (beyond `DATA_PASSIVITY_TOLERANCE`), naming the value and where.
+      The data are returned unchanged.
+    - ``"passive"``: the device is passive, so a violation is an error in the data. If sigma_max > `target`, the
+      data are scaled uniformly by ``target / sigma_max`` (a frequency-independent extra loss, so the response's
+      shape, phase and group delay are unchanged).
+    - ``"active"``: the device has gain (an amplifier). Nothing is checked.
+
+    Usage guidelines:
+
+    - Leave ``"warn"`` while exploring; the warning tells you which elements need a decision.
+    - Set ``"passive"`` for passive PDK or EM data with small violations (a fraction of a percent to a few
+      percent). Larger violations usually mean the data are wrong (port normalisation, a missing mode); fix them
+      rather than scale them.
+    - Set ``"active"`` only for gain media. It cannot be combined with model-passivity enforcement.
+
+    Returns ``(H, report)``: the (possibly scaled) data and a `DataPassivityReport`.
+    """
+    if data_passivity not in DATA_PASSIVITY_MODES:
+        raise ValueError(f"data_passivity must be one of {DATA_PASSIVITY_MODES}, not {data_passivity!r}")
+    if data_passivity == "active":
+        return H, DataPassivityReport(float("nan"), -1, float("nan"), 1.0)
+    sigma = np.linalg.svd(np.asarray(H, dtype=complex), compute_uv=False)[:, 0]
+    k = int(np.argmax(sigma))
+    smax = float(sigma[k])
+    f_peak = float(np.asarray(frequency)[k]) if frequency is not None else float("nan")
+    where = f" at {299792458.0 / f_peak * 1e9:.2f} nm" if frequency is not None else f" at sample {k}"
+    if data_passivity == "warn":
+        if smax > 1 + DATA_PASSIVITY_TOLERANCE:
+            import warnings
+
+            warnings.warn(
+                f"The S-parameter data are not passive: largest singular value {smax:.6f}{where}. "
+                "If the device is passive, set data_passivity='passive' (scales the data to "
+                f"{target}); if it has gain, set data_passivity='active'.",
+                UserWarning,
+                stacklevel=3,
+            )
+        return H, DataPassivityReport(smax, k, f_peak, 1.0)
+    scale = target / smax if smax > target else 1.0
+    return H * scale, DataPassivityReport(smax, k, f_peak, scale)
