@@ -895,3 +895,81 @@ class PRNG(
 #         f_instantaneous *= 2
 #         phi = jnp.pi*np.cumsum(f_instantaneous) * dt
 #         return phi
+
+
+PRBS_TAPS = {7: (7, 6), 9: (9, 5), 11: (11, 9), 15: (15, 14), 23: (23, 18), 31: (31, 28)}
+"""Feedback taps (a, b) of the maximal-length polynomials x^a + x^b + 1 (ITU-T O.150) used by `PRBSSource`."""
+
+
+def _prbs_step(register, order):
+    """One shift of a Fibonacci LFSR holding `order` bits (works on numpy ints and on jax uint32 arrays)."""
+    a, b = PRBS_TAPS[order]
+    new = ((register >> (order - a)) ^ (register >> (order - b))) & 1
+    return (register >> 1) | (new << (order - 1))
+
+
+class PRBSSource(SampleModeComponent, BlockModeComponent):
+    """Pseudo-random bit sequence (PRBS) generator, for driving modulators with data.
+
+    A Fibonacci linear-feedback shift register of `order` bits (polynomial x^a + x^b + 1 from `PRBS_TAPS`, period
+    2**order - 1 bits). Each bit is held for `samples_per_bit` samples of the region the source runs in, so
+    `samples_per_bit` is the region's sample rate divided by the bit rate. The bit sequence first changes
+    `delay_samples` samples into the run (modulo `samples_per_bit`), to align bit edges between sources.
+
+    Ports:
+        e0 (electrical, output): `v_low` for a 0 bit, `v_high` for a 1 bit.
+        bit (electrical, output): the current bit as 0.0 or 1.0, for eye folding and error counting. (Electrical,
+            not logic: sample mode cannot record logic outputs yet.)
+
+    `seed` selects the start state (any integer; the register is never all zeros), so several sources with
+    different seeds give decorrelated streams of the same sequence.
+    """
+
+    ports = [
+        Port(name="e0", type="electrical", directionality="output"),
+        Port(name="bit", type="electrical", directionality="output"),
+    ]
+
+    def __init__(self, simulation_parameters, *, order=7, samples_per_bit=1, v_low=0.0, v_high=1.0, seed=1,
+                 delay_samples=0):
+        if order not in PRBS_TAPS:
+            raise ValueError(f"order must be one of {sorted(PRBS_TAPS)}, not {order}")
+        if int(samples_per_bit) < 1:
+            raise ValueError("samples_per_bit must be a positive integer")
+        self.order = int(order)
+        self.samples_per_bit = int(samples_per_bit)
+        self.v_low, self.v_high = float(v_low), float(v_high)
+        self.initial_register = int(seed) % (2**self.order - 1) + 1
+        self.delay_samples = int(delay_samples) % self.samples_per_bit
+
+    def _outputs(self, bit):
+        voltage = self.v_low + (self.v_high - self.v_low) * bit
+        return voltage, bit
+
+    def bits(self, num_samples):
+        """The bit at each of the first `num_samples` samples (numpy, int), as both modes produce it."""
+        register = self.initial_register
+        out = np.empty(num_samples, dtype=int)
+        for k in range(num_samples):
+            if k > 0 and (k - self.delay_samples) % self.samples_per_bit == 0:
+                register = _prbs_step(register, self.order)
+            out[k] = register & 1
+        return out
+
+    def block_mode_response(self, inputs: dict, simulation_parameters):
+        bit = self.bits(simulation_parameters.num_time_steps)
+        voltage, bit = self._outputs(bit)
+        return {"e0": BlockModeElectricalSignal(voltage=jnp.asarray(voltage, dtype=float)),
+                "bit": BlockModeElectricalSignal(voltage=jnp.asarray(bit, dtype=float))}
+
+    def sample_mode_initial_state(self, simulation_parameters):
+        return (jnp.asarray(self.initial_register, dtype=jnp.uint32), jnp.asarray(0, dtype=jnp.int32))
+
+    def sample_mode_step(self, inputs, state, simulation_state, simulation_parameters):
+        register, k = state
+        advance = (k > 0) & ((k - self.delay_samples) % self.samples_per_bit == 0)
+        register = jnp.where(advance, _prbs_step(register, self.order), register)
+        bit = (register & 1).astype(jnp.int32)
+        voltage, bit = self._outputs(bit)
+        return ({"e0": SampleModeElectricalSignal(voltage=voltage.astype(float)),
+                 "bit": SampleModeElectricalSignal(voltage=bit.astype(float))}, (register, k + 1))
