@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Unreleased
 
 ### Added
+- `OpticalAmplifier` (new module `simphony.libraries.ideal.amplifiers`): a linear SOA/EDFA, out = sqrt(G) in + ASE,
+  with complex white Gaussian ASE of PSD n_sp h nu (G - 1) (n_sp = NF / 2) over the whole simulated band, in sample
+  and block mode. `noise=False` gives the noiseless gain; `ase_power_spectral_density` is exported.
 - `PRBSSource` (`simphony.libraries.ideal.sources`): a pseudo-random bit sequence generator (maximal-length LFSR,
   orders 7, 9, 11, 15, 23, 31) for driving modulators, in sample and block mode. Ports `e0` (`v_low`/`v_high`)
   and `bit` (0/1, electrical); each bit is held for `samples_per_bit` samples; `seed` and `delay_samples` select
